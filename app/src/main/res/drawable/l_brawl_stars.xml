@@ -1,0 +1,32 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:translateX="22.000" android:translateY="22.000"
+        android:scaleX="0.33333" android:scaleY="0.33333">
+        <path android:pathData="m83 65 l7 12 m33 -2 l-12 7"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="12.600"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"/>
+        <path android:pathData="M170 96.51 c-0.08 -1.677 -0.09 -3.836 -0.31 -6.024 A75.5 75.5 0 0 0 164 68.35 a77.2 77.2 0 0 0 -20.521 -28.28 a72.47 72.47 0 0 0 -44.802 -17.989 a68.7 68.7 0 0 0 -14.631 0.853 a77 77 0 0 0 -39.862 19.074 a67.1 67.1 0 0 0 -18.79 27.748 a55 55 0 0 0 -1.721 32.476 c3.25 12.799 10.43 23.149 20.121 31.873 a1.275 1.275 0 0 1 0.48 1.546 c-0.73 2.47 -1.47 4.949 -2.11 7.449 a8.16 8.16 0 0 0 0.724 6.182 a8.1 8.1 0 0 0 4.867 3.857 c1.53 0.472 3.08 0.893 4.62 1.325 l39.001 11.093 c4.84 1.375 9.671 2.821 14.531 4.116 a8.07 8.07 0 0 0 6.281 -0.738 a8.1 8.1 0 0 0 3.839 -5.045 c0.66 -2.349 1.37 -4.678 2.001 -7.027 a1.56 1.56 0 0 1 1.51 -1.315 a66.4 66.4 0 0 0 17 -5.19 a55.57 55.57 0 0 0 24.842 -21.574 c5.94 -9.737 8.51 -20.459 8.62 -32.275 Z"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="12.600"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"/>
+        <path android:pathData="M89.305 121 L92 131 l-10 -3.004 z"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="12.600"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"/>
+        <path android:pathData="M48 98 a14 14 0 1 0 28 0 a14 14 0 1 0 -28 0 Z"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="12.600"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"/>
+        <path android:pathData="M110 115 a14 14 0 1 0 28 0 a14 14 0 1 0 -28 0 Z"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="12.600"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"/>
+    </group>
+</vector>

@@ -1,0 +1,68 @@
+plugins {
+    id "com.android.application"
+}
+
+android {
+    namespace "com.fuzkafx.launcher"
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.fuzkafx.home"
+        // Material You palette colors (system_accent1_*) exist since Android 12
+        minSdk 31
+        targetSdk 35
+        versionCode 98
+        versionName "6.0.1"
+    }
+
+    signingConfigs {
+        // The signing key is not in the repository: its path and passwords come from the environment.
+        release {
+            def ksFile = System.getenv("KEYSTORE_FILE")
+            if (ksFile) {
+                storeFile file(ksFile)
+                storePassword System.getenv("KEYSTORE_PASSWORD")
+                keyAlias System.getenv("KEY_ALIAS")
+                keyPassword System.getenv("KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            // Icons are looked up by name at runtime: never shrink resources.
+            minifyEnabled false
+            shrinkResources false
+            if (System.getenv("KEYSTORE_FILE")) signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    testOptions {
+        unitTests {
+            includeAndroidResources = true
+            all {
+                systemProperty "shots", "${buildDir}/shots"
+                maxHeapSize = "3g"
+                // each class starts the launcher from nothing: what one leaves in static fields is not for the next
+                forkEvery = 1
+                testLogging { events "passed", "failed", "skipped"; showStandardStreams = true; exceptionFormat = "full" }
+            }
+        }
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
+
+dependencies {
+    // only for the tests; nothing goes into the APK
+    testImplementation "junit:junit:4.13.2"
+    testImplementation "org.robolectric:robolectric:4.14.1"
+}
