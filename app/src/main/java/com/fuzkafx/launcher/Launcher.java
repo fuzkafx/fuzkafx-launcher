@@ -41,7 +41,7 @@ public final class Launcher extends Activity {
     /** Extra: open the panel "Вид стола" (its value: the tab). */
     static final String LOOK = "look";
     /** The versionCode whose news (tellNews) were written last: shown once after an update from an older one. */
-    private static final int WHATS_NEW = 97;
+    private static final int WHATS_NEW = 102;
     private static final int REQ_BIND = 1, REQ_CONFIG = 2, REQ_ROLE = 3, REQ_ICON = 4, REQ_WALL = 5, REQ_REBIND = 6;
     /** Widgets from a restored copy, waiting to be bound again (one system dialog at a time). */
     private final java.util.ArrayDeque<Item> rebind = new java.util.ArrayDeque<>();
@@ -182,7 +182,7 @@ public final class Launcher extends Activity {
         Apps.live = apps;
         appliedRev = store.rev();
         awm = AppWidgetManager.getInstance(this);
-        host = new AppWidgetHost(this, HOST_ID);
+        host = new WidgetBox.Host(this, HOST_ID);
         WindowManager wm = getSystemService(WindowManager.class);
         blurSupported = wm != null && wm.isCrossWindowBlurEnabled();
 
@@ -237,6 +237,7 @@ public final class Launcher extends Activity {
         }
         NotifService.onChange = dotsChanged;
         tilt = new Tilt(this, (x, y) -> home.onTilt(x, y));
+        handler.postDelayed(() -> LockWidgets.update(this), 1500);
         EdgeService.sync(this);
         updateBars();
         if (state == null) takeLook(getIntent());
@@ -358,15 +359,13 @@ public final class Launcher extends Activity {
     }
 
     private void tellNews() {
-        new OneDialog(this, "fuzkafx launcher 6.0")
-                .message("Вид стола. Стиль, цвет, форма, док и эффекты меняются прямо на рабочем столе. Удерживайте "
-                        + "пустое место, затем «Вид». «Отмена» вернёт всё, как было.\n\n"
-                        + "Новые настройки. Список, как на iPhone: значения справа, пример сверху, поиск внизу. Все "
-                        + "прежние настройки на месте.\n\n"
-                        + "Темы. Карусель показывает ваш собственный стол в каждой теме, с вашими обоями или с обоями темы. "
-                        + "Ваш нынешний вид остаётся первой карточкой, к нему всегда можно вернуться.\n\n"
-                        + "Палитра. Плашки значков могут быть светлыми или тёмными.")
-                .buttons("Закрыть", "Попробовать", () -> home.openLook(DeskPanel.STYLE), false)
+        new OneDialog(this, "fuzkafx launcher 6.4")
+                .message("Часы, как на iPhone. Семь шрифтов, любая толщина, цвет или настоящее стекло. Цифры вытягиваются вместе с "
+                        + "виджетом и не толстеют. Удерживайте часы, затем «Настроить».\n\n"
+                        + "Экран блокировки. Свои обои с размытием и затемнением, видео и виджеты для LockStar: часы, дата, "
+                        + "погода. Часы там настраиваются так же, как на столе. Настройки, раздел «Экран блокировки».\n\n"
+                        + "Обои. Картинку или видео можно сразу поставить на главный экран, на блокировку или на оба.")
+                .buttons("Закрыть", "Экран блокировки", () -> startActivity(new Intent(this, SettingsActivity.class).putExtra("section", "lock")), false)
                 .show();
     }
 
@@ -407,6 +406,7 @@ public final class Launcher extends Activity {
 
     private void reloadWall() {
         wallRead = WallLayer.canRead();
+        home.wall.setLiveWhen(store.liveWhen());
         home.wall.onLoaded = () -> {
             home.drawer.reskin();
             home.lookWall();
@@ -791,6 +791,10 @@ public final class Launcher extends Activity {
         }
     }
 
+    void pickLiveWallpaper() {
+        if (!U.pickFilm(this, REQ_WALL)) toast("Нет приложения для выбора видео");
+    }
+
     void pickWallpaper() {
         if (!U.pickPicture(this, REQ_WALL)) toast("Нет приложения для выбора картинки");
     }
@@ -922,6 +926,7 @@ public final class Launcher extends Activity {
             final java.util.Map<AppWidgetProviderInfo, String> names = new java.util.IdentityHashMap<>();
             try {
                 for (AppWidgetProviderInfo i : awm.getInstalledProviders()) {
+                    if (i.provider.getPackageName().equals(getPackageName())) continue;   // the same ones are here in real glass
                     if ((i.widgetCategory & AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN) == 0) continue;
                     names.put(i, title(pm, i));
                     list.add(i);
@@ -1056,11 +1061,15 @@ public final class Launcher extends Activity {
         super.onActivityResult(req, res, data);
         if (req == REQ_WALL) {
             if (res == RESULT_OK && data != null && data.getData() != null) {
-                toast("Ставлю обои…");
-                WallLayer.adoptFrom(this, data.getData(), m -> {
-                    toast(m);
-                    reloadWall();
-                });
+                final Uri got = data.getData();
+                new OneDialog(this, WallLayer.isFilm(this, got) ? "Куда поставить видео" : "Куда поставить картинку")
+                        .choices(new String[]{"Главный экран", "Экран блокировки", "Оба экрана"}, -1, where -> {
+                            toast("Ставлю обои…");
+                            WallLayer.adoptFrom(this, got, where, m -> {
+                                toast(m);
+                                reloadWall();
+                            });
+                        }).buttons("Отмена", null, null, false).show();
             }
             return;
         }

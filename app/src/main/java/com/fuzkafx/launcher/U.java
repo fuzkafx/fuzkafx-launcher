@@ -171,12 +171,19 @@ final class U {
      * Asks for a picture: the phone's photo window (all photos and albums), then its gallery, then
      * the files window, whichever this phone has. False if it has none of them.
      */
-    static boolean pickPicture(android.app.Activity a, int req) {
+    static boolean pickPicture(android.app.Activity a, int req) { return pick(a, req, false); }
+
+    /** The same for a video. */
+    static boolean pickFilm(android.app.Activity a, int req) { return pick(a, req, true); }
+
+    private static boolean pick(android.app.Activity a, int req, boolean film) {
+        String type = film ? "video/*" : "image/*";
         android.content.Intent[] ways = {
-                new android.content.Intent(android.provider.MediaStore.ACTION_PICK_IMAGES).setType("image/*"),
+                new android.content.Intent(android.provider.MediaStore.ACTION_PICK_IMAGES).setType(type),
                 new android.content.Intent(android.content.Intent.ACTION_PICK)
-                        .setDataAndType(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "image/*"),
-                new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT).setType("image/*")
+                        .setDataAndType(film ? android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                                : android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, type),
+                new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT).setType(type)
                         .addCategory(android.content.Intent.CATEGORY_OPENABLE)};
         for (android.content.Intent i : ways) {
             try {

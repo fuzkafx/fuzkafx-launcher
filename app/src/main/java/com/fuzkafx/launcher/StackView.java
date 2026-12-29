@@ -50,8 +50,9 @@ final class StackView extends FrameLayout {
         slop = ViewConfiguration.get(c).getScaledTouchSlop();
         if (panel) {
             int pl = it.opts.optInt("plate", -1);
-            setBackground(pl >= 0 ? GlassBg.plate(c, U.dp(c, 28), pl / 40f)
-                    : new GlassBg(c, 0f, U.dp(c, 28), 0f, false));
+            GlassBg plate = pl >= 0 ? GlassBg.plate(c, U.dp(c, 28), pl / 40f) : new GlassBg(c, 0f, U.dp(c, 28), 0f, false);
+            plate.rimInside = true;
+            setBackground(plate);
         }
         setClipToOutline(true);
         List<String> kinds = kinds(it);

@@ -46,6 +46,28 @@ class GlassBg extends Drawable {
     protected final RectF r = new RectF();
     private boolean subtle;
     private float k;
+    /** The plate this tile lies on (an icon in a large folder): what shows through the tile has its colour too. */
+    GlassBg under;
+    /** This plate fills a view that cuts off all outside it: the rim lies wholly inside the edge. */
+    boolean rimInside;
+    private final Path rimLine = new Path();
+    /** Glass of any outline, somewhere in its view: a figure of the clock. */
+    private RectF part;
+    private Path outline;
+    /** The plate under it is the background of the same view. */
+    boolean here;
+
+    protected void cut(RectF box, Path outline) {
+        part = box;
+        this.outline = outline;
+    }
+
+    /** The light along the edge; a glass of its own outline draws it its own way. */
+    protected void drawRim(Canvas c, Shader light, int alpha) {
+        rimP.setAlpha(alpha);
+        c.drawPath(rimInside ? rimLine : tile, rimP);
+    }
+
     /** A plate with a density of its own (the dock, a large folder, a widget); all else follows the setting. */
     private boolean own;
     private final boolean withSpec;
@@ -72,6 +94,13 @@ class GlassBg extends Drawable {
         g.k = density;
         g.ink();
         return g;
+    }
+
+    /** A density of its own, on the scale of Look.glass. */
+    void density(float d) {
+        own = true;
+        k = d;
+        ink();
     }
 
     private void ink() {
@@ -111,7 +140,10 @@ class GlassBg extends Drawable {
         r.set(b.left + ins, b.top + ins, b.right - ins, b.bottom - ins);
         float rad = radiusPx > 0 ? radiusPx : r.width() * radiusRel;
         tile.reset();
-        if (radiusPx <= 0 && shaped) Shapes.into(tile, shapeOverride >= 0 ? shapeOverride : Look.shape, r);   // icon tiles take the chosen shape
+        if (part != null) {
+            r.set(part);
+            tile.set(outline);
+        } else if (radiusPx <= 0 && shaped) Shapes.into(tile, shapeOverride >= 0 ? shapeOverride : Look.shape, r);   // icon tiles take the chosen shape
         else tile.addRoundRect(r, rad, rad, Path.Direction.CW);
 
         int[] body = subtle
@@ -156,6 +188,15 @@ class GlassBg extends Drawable {
             default:
         }
         rimP.setShader(rimShader);
+        if (rimInside) {
+            // Drawn along the very edge, half of the rim was cut off on the straight sides and not on
+            // the corners, which came out twice as thick. The half that was seen goes all the way round.
+            float line = Math.max(1f, rimP.getStrokeWidth() / 2f), in = line / 2f;
+            rimP.setStrokeWidth(line);
+            rimLine.reset();
+            rimLine.addRoundRect(r.left + in, r.top + in, r.right - in, r.bottom - in,
+                    Math.max(0f, rad - in), Math.max(0f, rad - in), Path.Direction.CW);
+        }
         glowP.setShader(new android.graphics.RadialGradient(r.left + r.width() * 0.3f, r.top + r.height() * 0.22f,
                 r.width() * 0.55f, new int[]{0x8CFFFFFF, 0x26FFFFFF, 0x00FFFFFF}, new float[]{0f, 0.45f, 1f},
                 Shader.TileMode.CLAMP));
@@ -180,6 +221,7 @@ class GlassBg extends Drawable {
     @Override
     public void draw(Canvas c) {
         if (r.isEmpty()) return;
+        WallLayer.stills = !c.isHardwareAccelerated();
         // clear and lens glass: the wallpaper through the lens mesh; frosted: its blurred copy
         if (Look.glassMode == 1) drawFrost(c);
         else drawRefraction(c);
@@ -194,9 +236,9 @@ class GlassBg extends Drawable {
         int a = Math.round(255 * Math.min(1f, Look.shine));
         lightM.setTranslate(lx * r.width() * 0.35f, ly * r.height() * 0.35f);
         rimShader.setLocalMatrix(lightM);
-        rimP.setAlpha(a);
-        c.drawPath(tile, rimP);
-        if (!withSpec || Look.shine <= 0f) return;
+        drawRim(c, rimShader, a);
+        // the soft style (0) is all in the rim, like on the iPhone: no patch of light on the glass itself
+        if (!withSpec || Look.shine <= 0f || Look.shineStyle < 1 || Look.shineStyle > 3) return;
         c.save();
         c.clipPath(tile);
         switch (Look.shineStyle) {
@@ -215,12 +257,6 @@ class GlassBg extends Drawable {
                 bandP.setAlpha(a);
                 c.drawRect(r.left - r.width(), r.top - r.height(), r.right + r.width(), r.bottom + r.height(), bandP);
                 break;
-            case 0: {   // soft: a short bright stroke on the top-left curve of the edge
-                c.translate(lx * r.width() * 0.08f, ly * r.height() * 0.08f);
-                glowP.setAlpha(Math.round(a * 0.45f));
-                c.drawRect(r.left - r.width(), r.top - r.height(), r.right + r.width(), r.bottom + r.height(), glowP);
-                break;
-            }
             default:
         }
         c.restore();
@@ -251,6 +287,24 @@ class GlassBg extends Drawable {
     private final Paint sharpP = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Matrix baseM = new Matrix(), sharpM = new Matrix();
     private android.graphics.Bitmap sharpOf;
+
+    /** The lens of the plate this tile lies on, in the tile's own coordinates: middle x, y, flat part x, y, band, mid, pull; band 0: none. */
+    private final float[] plateLens = new float[7];
+
+    /** What is behind an icon in a folder is the wallpaper as the folder's glass has already bent it. */
+    private void plateLens(android.view.View host, float k) {
+        float[] o = plateLens;
+        o[4] = 0f;
+        if (under == null || under.r.isEmpty()) return;
+        float hw = under.r.width() / 2f, hh = under.r.height() / 2f, band = Math.min(hw, hh) * 0.95f;
+        o[0] = under.r.centerX() - (here ? 0 : host.getLeft()) - (host.getWidth() - getBounds().width()) / 2f;
+        o[1] = under.r.centerY() - (here ? 0 : host.getTop()) - (host.getHeight() - getBounds().height()) / 2f;
+        o[2] = Math.max(0f, hw - band);
+        o[3] = Math.max(0f, hh - band);
+        o[4] = Math.max(1f, band);
+        o[5] = 1f + 0.22f * k * Math.min(1f, band / Math.max(1f, Math.min(hw, hh)));
+        o[6] = band * 0.62f * k;
+    }
 
     /** The backdrop in this window (the launcher's wallpaper, or the settings preview), or null. */
     private Backdrop backdrop(android.view.View host) {
@@ -399,9 +453,11 @@ class GlassBg extends Drawable {
         }
         sharpM.set(bd.sharpMatrix());
         sharpM.postConcat(baseM);
+        plateLens(host, k);
         if (Look.gpuGlass && android.os.Build.VERSION.SDK_INT >= 33 && c.isHardwareAccelerated()
                 && drawRefractionGpu(c, host, bd, k)) return;
-        if (meshK != k || meshW != r.width() || meshH != r.height() || meshX != r.left || meshY != r.top) buildMesh(k);
+        if (meshK != k || meshW != r.width() || meshH != r.height() || meshX != r.left || meshY != r.top
+                || !java.util.Arrays.equals(meshPlate, plateLens)) buildMesh(k);
         sharpP.getShader().setLocalMatrix(sharpM);
         c.save();
         c.clipPath(tile);
@@ -432,6 +488,14 @@ class GlassBg extends Drawable {
         c.restore();
     }
 
+    /** All that this glass lays over the wallpaper, as one colour: its body, its tint, a folder's colour. */
+    private int body() {
+        int c = darkP.getColor();
+        if (tintOverride != 0) c = overlay(c, U.alpha(tintOverride, 0x8C));
+        if (tintColor != 0) c = overlay(c, U.alpha(tintColor, Math.round(255 * Look.tintAmt * 0.78f)));
+        return overlay(c, w(subtle ? 0x20 : 0x5C));
+    }
+
     private static boolean holds(android.view.View p, android.view.View wall) {
         for (android.view.ViewParent q = wall.getParent(); q != null; q = q.getParent()) if (q == p) return true;
         return false;
@@ -442,7 +506,7 @@ class GlassBg extends Drawable {
      * wallpaper and the colour backgrounds of the views around the glass (the app list's veil).
      */
     private int between(Backdrop bd, android.view.View host) {
-        int veil = 0;
+        int veil = under == null ? 0 : under.body();
         // up to (not including) the first view that also holds the wallpaper
         android.view.ViewParent p = host.getParent();
         while (p instanceof android.view.View && !holds((android.view.View) p, bd.view())) {
@@ -460,6 +524,8 @@ class GlassBg extends Drawable {
     private static final int MESH = 20;
     private float[] meshV, meshT;
     private short[] meshI;
+    /** The plate's lens the mesh was made with. */
+    private final float[] meshPlate = new float[7];
     private float meshK = -1f, meshW, meshH, meshX, meshY;
 
     // ---------------------------------------------------------------- glass on the graphics chip
@@ -479,6 +545,8 @@ class GlassBg extends Drawable {
             + "uniform float pull;\n"
             + "uniform float soft;\n"
             + "uniform half4 over;\n"
+            + "uniform float4 plate;\n"    // the plate under this tile: its middle and flat part
+            + "uniform float3 bend;\n"     // its band (0: no plate), mid, pull
             + "half4 main(float2 p) {\n"
             + "  float2 d = p - c;\n"
             + "  float2 q = clamp(d, -inner, inner);\n"
@@ -488,6 +556,14 @@ class GlassBg extends Drawable {
             + "  float2 s = d / mid;\n"
             + "  if (len > 0.001) s += v / len * pull * t * t * t;\n"
             + "  float2 uv = c + s;\n"
+            + "  if (bend.x > 0.0) {\n"
+            + "    float2 e = uv - plate.xy;\n"
+            + "    float2 w = e - clamp(e, -plate.zw, plate.zw);\n"
+            + "    float l = length(w);\n"
+            + "    float a = clamp(l / bend.x, 0.0, 1.0);\n"
+            + "    uv = plate.xy + e / bend.y;\n"
+            + "    if (l > 0.001) uv += w / l * bend.z * a * a * a;\n"
+            + "  }\n"
             + "  half4 col = sharp.eval(uv);\n"
             + "  if (soft > 0.0) col = mix(col, frost.eval(uv), half(soft));\n"
             + "  col.rgb = over.rgb + col.rgb * (1.0 - over.a);\n"
@@ -547,6 +623,9 @@ class GlassBg extends Drawable {
         sh.setFloatUniform("mid", mid);
         sh.setFloatUniform("pull", band * 0.62f * k);
         sh.setFloatUniform("soft", soft);
+        float[] u = plateLens;
+        sh.setFloatUniform("plate", u[0], u[1], u[2], u[3]);
+        sh.setFloatUniform("bend", u[4], u[4] > 0f ? u[5] : 1f, u[4] > 0f ? u[6] : 0f);
         float oa = ((over >>> 24) & 0xFF) / 255f;
         // premultiplied: the overlay's colour already times its own alpha
         sh.setFloatUniform("over", ((over >> 16) & 0xFF) / 255f * oa, ((over >> 8) & 0xFF) / 255f * oa,
@@ -584,6 +663,8 @@ class GlassBg extends Drawable {
         meshH = r.height();
         meshX = r.left;
         meshY = r.top;
+        System.arraycopy(plateLens, 0, meshPlate, 0, 7);
+        float[] u = plateLens;
         int n = MESH + 1;
         if (meshV == null) {
             meshV = new float[n * n * 2];
@@ -623,8 +704,18 @@ class GlassBg extends Drawable {
                     sx += vx / len * pull * bend;
                     sy += vy / len * pull * bend;
                 }
-                meshT[o] = cx + sx;
-                meshT[o + 1] = cy + sy;
+                sx += cx;
+                sy += cy;
+                if (u[4] > 0f) {   // and once more through the plate
+                    float dx = sx - u[0], dy = sy - u[1];
+                    float ex = dx - U.clamp(dx, -u[2], u[2]), ey = dy - U.clamp(dy, -u[3], u[3]);
+                    float el = (float) Math.hypot(ex, ey), et = U.clamp(el / u[4], 0f, 1f);
+                    float far = el > 1e-3f ? u[6] * et * et * et / el : 0f;
+                    sx = u[0] + dx / u[5] + ex * far;
+                    sy = u[1] + dy / u[5] + ey * far;
+                }
+                meshT[o] = sx;
+                meshT[o + 1] = sy;
             }
         }
     }

@@ -21,7 +21,7 @@ final class Item {
     int shape = -1;                                     // FOLDER: own tile shape, -1 the shape setting
     final ArrayList<String> kids = new ArrayList<>();   // FOLDER: component names
     int widgetId;                                       // WIDGET
-    JSONObject opts = new JSONObject();                 // BUILTIN: the widget's own settings
+    JSONObject opts = new JSONObject();                 // BUILTIN, WIDGET: the widget's own settings
 
     Item(int type) {
         this.type = type;
@@ -41,7 +41,7 @@ final class Item {
         o.put("id", id).put("t", type).put("p", page).put("x", x).put("y", y).put("w", w).put("h", h);
         if (type == APP || type == BUILTIN) o.put("c", comp);
         if (type == BUILTIN && color != 0) o.put("col", color);
-        if (type == BUILTIN && opts.length() > 0) o.put("o", opts);
+        if ((type == BUILTIN || type == WIDGET) && opts.length() > 0) o.put("o", opts);
         if (type == FOLDER) {
             o.put("n", title);
             if (color != 0) o.put("col", color);

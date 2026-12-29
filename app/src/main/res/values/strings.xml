@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">fuzkafx launcher</string>
+    <string name="lock_clock">fuzkafx: часы</string>
+    <string name="lock_weather">fuzkafx: погода</string>
+    <string name="lock_date">fuzkafx: дата</string>
+    <string name="lock_film">fuzkafx: видео</string>
+    <string name="lock_film_about">Видео, выбранное в настройках лаунчера</string>
 </resources>

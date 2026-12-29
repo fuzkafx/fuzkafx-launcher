@@ -93,7 +93,7 @@ public final class SettingsActivity extends Activity implements Pages.Host {
             {"themes", "Темы", null}, {"icons", "Значки", null}, {"shine", "Блик и кромка", "icons"},
             {"colors", "Цвета", null}, {"fonts", "Подписи", null}, {"home", "Главный экран", null},
             {"layout", "Макет", "home"}, {"dock", "Док", null}, {"drawer", "Список приложений", null},
-            {"folders", "Папки и виджеты", null}, {"gestures", "Жесты и эффекты", null},
+            {"lock", "Экран блокировки", null}, {"folders", "Папки и виджеты", null}, {"gestures", "Жесты и эффекты", null},
             {"blur", "Точная настройка", "gestures"}, {"access", "Доступы и копия", null},
             {"dev", "Для разработчика", "access"}};
 
@@ -311,6 +311,10 @@ public final class SettingsActivity extends Activity implements Pages.Host {
     @Override
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
+        if (clockSheet != null) {
+            closeClock();
+            return;
+        }
         if (menu != null && !menu.closing()) {
             menu.close();
             menu = null;
@@ -447,6 +451,7 @@ public final class SettingsActivity extends Activity implements Pages.Host {
             case "folders": foldersPage(); break;
             case "gestures": gesturesPage(); break;
             case "blur": blurPage(); break;
+            case "lock": lockPage(); break;
             case "access": accessPage(); break;
             default: devPage();
         }
@@ -554,9 +559,10 @@ public final class SettingsActivity extends Activity implements Pages.Host {
                 () -> open("drawer"));
         pages.go("Папки и виджеты", R.drawable.ui_folder, 0xFF2A9463, () -> new String[]{"2 × 2", "3 × 3", "Стопка"}[U.clamp(store.folderTile(), 0, 2)],
                 () -> open("folders"));
+        pages.go("Экран блокировки", R.drawable.ui_lock, 0xFF2F7FA8, null, () -> open("lock"));
         pages.group(null);
         pages.go("Жесты и эффекты", R.drawable.ui_swipe, 0xFFD6524A, null, () -> open("gestures"));
-        Pages.Row access = pages.go("Доступы и копия", R.drawable.ui_lock, 0xFF4A5160, null, () -> open("access"));
+        Pages.Row access = pages.go("Доступы и копия", R.drawable.ui_save, 0xFF4A5160, null, () -> open("access"));
         if (!pages.reading()) badge(access);
     }
 
@@ -863,12 +869,20 @@ public final class SettingsActivity extends Activity implements Pages.Host {
         pages.go("Картинка обоев", null, () -> {
             if (!U.pickPicture(this, REQ_WALL_PIC)) toast("Нет приложения для выбора картинки");
         }).words("фон галерея");
+        pages.go("Живые обои", () -> WallLayer.liveSet(this) ? "Стоят" : "", () -> {
+            if (!U.pickFilm(this, REQ_WALL_PIC)) toast("Нет приложения для выбора видео");
+        }).words("видео анимация двигаются gif гиф");
+        pages.menu("Когда двигаются", new String[]{"Всегда", "Кроме энергосбережения", "Первые 10 секунд"}, store::liveWhen, v -> {
+            store.setLiveWhen(v);
+            if (WallLayer.current != null) WallLayer.current.setLiveWhen(v);
+        }).when(() -> WallLayer.liveSet(this)).words("живые обои батарея заряд");
         if (!pages.reading() && (WallLayer.current == null || !WallLayer.current.active())) {
             String why = WallLayer.lastError != null ? WallLayer.lastError : "обои ещё не прочитаны";
             pages.foot("Стекло сейчас не видит обоев: " + why + ". Выберите картинку из галереи, и лаунчер поставит её на главный экран, "
                     + "или дайте доступ к обоям в «Доступах».");
         } else {
-            pages.foot("Картинка из галереи станет обоями главного экрана.");
+            pages.foot("Картинка или видео из галереи станут обоями главного экрана. Видео играет без звука и замирает, когда "
+                    + "открыт список приложений или другое приложение.");
         }
     }
 
@@ -1163,6 +1177,7 @@ public final class SettingsActivity extends Activity implements Pages.Host {
         pages.segments("Подложка папки", new String[]{"Стекло", "Без подложки"}, store::bigPlate, store::setBigPlate);
         pages.slider("Скругление папки", 8, 56, " dp", store::bigRadius, store::setBigRadius).when(() -> store.bigPlate() == 0).words("углы");
         pages.slider("Плотность стекла папки", 0, 100, "", store::bigGlass, store::setBigGlass).when(() -> store.bigPlate() == 0).words("прозрачность");
+        pages.toggle("Стекло значков искажает фон", store::bigLens, store::setBigLens).words("преломление линза в папке иконки обои");
         pages.menu("Значков в ряду", new String[]{"Меньше, крупнее", "Обычно", "Больше, мельче"}, store::bigCells, store::setBigCells);
         pages.slider("Размер значков в папке", 50, 95, " %", store::bigIconPct, store::setBigIconPct);
         pages.slider("Отступ от краёв", 4, 20, " %", store::bigPad, store::setBigPad).words("поля");
@@ -1173,7 +1188,193 @@ public final class SettingsActivity extends Activity implements Pages.Host {
         pages.group("Виджеты лаунчера");
         pages.tiles("Часы", new String[]{"Цифры", "Две строки", "Стрелки"}, 3, 60, store::clockStyle, store::setClockStyle,
                 t -> tileSets.add(new Mini.Tiles(t, i -> java.util.Collections.singletonMap("clockStyle", i), Mini.Tiles.CLOCK))).words("виджет время циферблат");
-        pages.foot("Добавить виджет: удерживайте пустое место на столе, затем «Виджеты».");
+        pages.foot("Текст и цвета каждого виджета: удерживайте его на столе, затем «Настроить».");
+
+        pages.group("Виджеты приложений");
+        pages.toggle("Стеклянная подложка", store::widgetGlass, store::setWidgetGlass).words("фон плашка сторонние виджеты чужие прозрачный");
+        pages.foot("Вместо плашки самого приложения. Для одного виджета: удерживайте его на столе, затем «Подложка». "
+                + "Добавить виджет: удерживайте пустое место на столе, затем «Виджеты».");
+    }
+
+    // ------------------------------------------------------------------ the lock screen
+
+    /** The settings of the widgets for the lock screen, and one of them changed. */
+    private org.json.JSONObject lockLook() { return LockWidgets.look(this); }
+
+    private void lookOfLock(String key, Object v) {
+        try {
+            store.setLockLook(lockLook().put(key, v).toString());
+        } catch (org.json.JSONException ignored) {
+        }
+        LockWidgets.update(this);
+    }
+
+    private void lockPage() {
+        pages.group("Обои блокировки");
+        pages.menu("Картинка", new String[]{"Как на столе", "Своя"}, store::lockSrc, v -> {
+            if (v == 0 || LockWall.own(this).exists()) store.setLockSrc(v);
+            else if (!U.pickPicture(this, REQ_LOCK_PIC)) toast("Нет приложения для выбора картинки");
+        }).words("фон обои экран блокировки lock screen");
+        pages.go("Другая картинка", null, () -> {
+            if (!U.pickPicture(this, REQ_LOCK_PIC)) toast("Нет приложения для выбора картинки");
+        }).when(() -> store.lockSrc() == 1).words("галерея фото");
+        pages.slider("Размытие обоев блокировки", 0, 100, " %", store::lockBlur, store::setLockBlur).words("мягкость матовые");
+        pages.slider("Затемнение обоев блокировки", 0, 80, " %", store::lockDim, store::setLockDim).words("темнее");
+        pages.act("Поставить на экран блокировки", R.drawable.ui_check, false, () -> lockJob("Ставлю обои…", () -> {
+            LockWall.set(this, store);
+            return "Готово: посмотрите на экран блокировки";
+        }, null));
+
+        pages.group("Видео на блокировке");
+        pages.go("Выбрать видео", () -> LockFilm.file(this).exists() ? "Выбрано" : "", () -> {
+            if (!U.pickFilm(this, REQ_LOCK_FILM)) toast("Нет приложения для выбора видео");
+        }).words("живые обои анимация");
+        pages.act("Поставить видео", R.drawable.ui_film, false, this::putFilm).when(() -> LockFilm.file(this).exists());
+        pages.foot("Откроется окно телефона: выберите в нём «Экран блокировки». Если там есть только главный экран, поставьте это видео "
+                + "средствами Samsung: удерживайте экран блокировки, затем «Обои» и «Галерея» (ролик до 15 секунд).");
+
+        pages.group("Часы, дата и погода");
+        pages.go("Настроить часы", () -> ClockFace.FACES[U.clamp(lockLook().optInt("face", 1), 0, ClockFace.FACES.length - 1)], this::lockClock)
+                .words("шрифт толщина цвет вытянуть высокие айфон iphone цифры дата блокировка");
+        pages.toggle("Подложка под стекло", () -> lockLook().optBoolean("plate", false), v -> lookOfLock("plate", v)).words("фон плашка");
+        pages.toggle("Город под погодой", () -> lockLook().optBoolean("place", true), v -> lookOfLock("place", v));
+
+        pages.group(null);
+        pages.go("Открыть Good Lock", null, this::openLockStar).words("lockstar локстар гуд лок виджеты");
+        pages.foot("Good Lock, затем LockStar: включите его, откройте правку экрана блокировки и добавьте виджеты «fuzkafx: часы», «fuzkafx: дата» "
+                + "и «fuzkafx: погода». Вид меняется здесь и сразу виден там. Цифры вытягиваются по высоте рамки, которую вы задали в LockStar. Стекло на блокировке "
+                + "нарисованное: обои оно не искажает.\n\nУбрать часы Samsung: в LockStar нажмите на них, откройте «Стиль», в самом конце списка перейдите в ClockFace и сохраните там "
+                + "пустой циферблат.");
+    }
+
+    private ClockSheet clockSheet;
+
+    /** The same sheet as for the clock on the home screen. */
+    private void lockClock() {
+        if (clockSheet != null) return;
+        final org.json.JSONObject o = lockLook();
+        clockSheet = new ClockSheet(this, o, 1.5f, root.getHeight(), insetB, new ClockSheet.Host() {
+            @Override public void changed(boolean done) {
+                if (!done) return;
+                store.setLockLook(o.toString());
+                LockWidgets.update(SettingsActivity.this);
+                pages.sync(true);
+                showPreview();
+            }
+
+            @Override public void stretch() {}
+
+            @Override public Boolean plate() { return null; }
+
+            @Override public void setPlate(boolean on) {}
+
+            @Override public void colour(int start, java.util.function.IntConsumer pick) { pickColor("Цвет часов", start, pick::accept); }
+        }, this::closeClock);
+        root.addView(clockSheet, new FrameLayout.LayoutParams(Kit.MATCH, Kit.MATCH));
+        clockSheet.show();
+    }
+
+    private void closeClock() {
+        if (clockSheet == null) return;
+        final ClockSheet s = clockSheet;
+        clockSheet = null;
+        s.hide(() -> root.removeView(s));
+    }
+
+    private void openLockStar() {
+        for (String p : new String[]{"com.samsung.systemui.lockstar", "com.samsung.android.goodlock"}) {
+            Intent i = getPackageManager().getLaunchIntentForPackage(p);
+            if (i == null) continue;
+            openPage(i);
+            return;
+        }
+        toast("Good Lock не найден: он есть в Galaxy Store");
+    }
+
+    private void putFilm() {
+        toast("Выберите «Экран блокировки»");
+        if (!LockFilm.choose(this)) toast("На этом телефоне нет окна живых обоев");
+    }
+
+    /** Something slow with a picture or a video; `then` when it went well. */
+    private void lockJob(String start, java.util.concurrent.Callable<String> job, Runnable then) {
+        if (start != null) toast(start);
+        new Thread(() -> {
+            String said;
+            boolean good = true;
+            try {
+                said = job.call();
+            } catch (Throwable e) {
+                good = false;
+                said = "Не получилось" + (e.getMessage() == null ? "" : ": " + e.getMessage());
+            }
+            final String m = said;
+            final boolean ok = good;
+            runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                if (m != null) toast(m);
+                pages.sync(true);
+                lockSource = null;
+                showPreview();
+                if (ok && then != null) then.run();
+            });
+        }, "lock-screen").start();
+    }
+
+    private ImageView lockPic;
+    /** The picture before softening, small: read once, the sliders only work on it. */
+    private android.graphics.Bitmap lockSource;
+    private int lockSourceOf = -1, lockGen;
+
+    /** The lock screen as it will be: its picture, softened and darkened, and the widgets as Android draws them. */
+    private void lockPreview() {
+        if (lockPic == null || lockPic.getParent() != preview || preview.getChildCount() == 0) {
+            preview.removeAllViews();
+            preview.setBackground(Kit.round(0xFF20242C, k.dp(26)));
+            lockPic = new ImageView(this);
+            lockPic.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            preview.addView(lockPic, new FrameLayout.LayoutParams(Kit.MATCH, Kit.MATCH));
+            lockSource = null;
+        }
+        while (preview.getChildCount() > 1) preview.removeViewAt(1);
+        try {
+            LinearLayout row = k.line();
+            row.setPadding(k.dp(14), k.dp(10), k.dp(14), k.dp(10));
+            LinearLayout.LayoutParams a = Kit.lp(0, Kit.MATCH, 2f), b = Kit.lp(0, Kit.MATCH, 1f);
+            b.leftMargin = k.dp(8);
+            FrameLayout clock = new FrameLayout(this), weather = new FrameLayout(this);
+            android.os.Bundle size = new android.os.Bundle();
+            size.putInt(android.appwidget.AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 200);
+            size.putInt(android.appwidget.AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 216);
+            clock.addView(LockWidgets.clock(this, lockLook(), size).apply(this, clock));
+            weather.addView(LockWidgets.weather(this).apply(this, weather));
+            row.addView(clock, a);
+            row.addView(weather, b);
+            preview.addView(row, new FrameLayout.LayoutParams(Kit.MATCH, Kit.MATCH));
+        } catch (RuntimeException e) {
+            android.util.Log.w("fuzkafx", "lock preview: " + e);
+        }
+        final int gen = ++lockGen, src = store.lockSrc(), soft = store.lockBlur(), dim = store.lockDim();
+        final android.graphics.Bitmap had = lockSourceOf == src ? lockSource : null;
+        new Thread(() -> {
+            android.graphics.Bitmap s = had, out = null;
+            try {
+                if (s == null) {
+                    s = LockWall.source(this, src);
+                    if (s != null) s = android.graphics.Bitmap.createScaledBitmap(s, 420, Math.max(1, Math.round(420f * s.getHeight() / s.getWidth())), true);
+                }
+                if (s != null) out = LockWall.made(s, soft, dim);
+            } catch (RuntimeException | OutOfMemoryError e) {
+                android.util.Log.w("fuzkafx", "lock picture: " + e);
+            }
+            final android.graphics.Bitmap from = s, pic = out;
+            runOnUiThread(() -> {
+                if (gen != lockGen || lockPic == null) return;
+                lockSource = from;
+                lockSourceOf = src;
+                lockPic.setImageBitmap(pic);
+            });
+        }, "lock-picture").start();
     }
 
     // ------------------------------------------------------------------ gestures and effects
@@ -1673,6 +1874,7 @@ public final class SettingsActivity extends Activity implements Pages.Host {
         switch (section) {
             case "icons": case "shine": case "colors": case "fonts": return 168 + more;
             case "dock": case "folders": return 188 + more;
+            case "lock": return 236;
             case "home": case "drawer": return 200 + 2 * more;
             default: return 0;
         }
@@ -1681,6 +1883,10 @@ public final class SettingsActivity extends Activity implements Pages.Host {
     /** A slice of the home screen on the wallpaper, made again on every change. */
     private void showPreview() {
         if (preview.getParent() == null) return;
+        if ("lock".equals(section)) {
+            lockPreview();
+            return;
+        }
         preview.removeAllViews();
         Mini.Wall w = wall();
         GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR, w.tones(this));
@@ -1848,7 +2054,7 @@ public final class SettingsActivity extends Activity implements Pages.Host {
 
     // ------------------------------------------------------------------ files, system pages, answers
 
-    private static final int REQ_SAVE = 11, REQ_OPEN = 12, REQ_THEME_SAVE = 13, REQ_THEME_OPEN = 14, REQ_WALL_PIC = 15;
+    private static final int REQ_SAVE = 11, REQ_OPEN = 12, REQ_THEME_SAVE = 13, REQ_THEME_OPEN = 14, REQ_WALL_PIC = 15, REQ_LOCK_PIC = 16, REQ_LOCK_FILM = 17;
 
     /** The system's window for choosing a file; phones without one said nothing and closed the settings. */
     private void openFile(String type, int req) {
@@ -1930,6 +2136,17 @@ public final class SettingsActivity extends Activity implements Pages.Host {
             } else if (req == REQ_WALL_PIC) {
                 toast("Ставлю обои…");
                 WallLayer.adoptFrom(this, uri, this::wallIsSet);
+            } else if (req == REQ_LOCK_PIC) {
+                lockJob(null, () -> {
+                    LockWall.keep(this, WallLayer.fit(U.decodeUpright(this, uri, 4000), this));
+                    store.setLockSrc(1);
+                    return null;
+                }, null);
+            } else if (req == REQ_LOCK_FILM) {
+                lockJob("Готовлю видео…", () -> {
+                    LockFilm.adopt(this, uri);
+                    return null;
+                }, this::putFilm);
             } else if (req == REQ_THEME_OPEN) {
                 String json = read(uri);
                 Backup.safety(this);   // "Вернуть как было" brings back the look from before the theme

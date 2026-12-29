@@ -63,6 +63,7 @@ final class GlassPanel extends Drawable {
     @Override
     public void draw(Canvas c) {
         WallLayer wl = WallLayer.current;
+        WallLayer.stills = !c.isHardwareAccelerated();
         Bitmap fb = wl == null ? null : wl.frostBitmap();
         boolean glass = false;
         // the wallpaper only when the home screen is really behind (dialogs in the launcher's own

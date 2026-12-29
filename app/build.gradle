@@ -11,8 +11,8 @@ android {
         // Material You palette colors (system_accent1_*) exist since Android 12
         minSdk 31
         targetSdk 35
-        versionCode 98
-        versionName "6.0.1"
+        versionCode 102
+        versionName "6.4"
     }
 
     signingConfigs {

@@ -60,6 +60,8 @@ final class Look {
     static float refract = 0.7f;
     /** Large folders (see Store). */
     static int bigRadius = 28, bigIconPct = 74, bigPad = 9, bigCells = 1, bigPlate, bigGlass = 40, bigMore;
+    /** The icons of a large folder bend what is behind them, like those on the home screen. */
+    static boolean bigLens;
     static boolean bigLabel = true;
 
     private static final int[] SYS = {android.R.color.system_accent1_50, android.R.color.system_accent1_100,
@@ -163,6 +165,9 @@ final class Look {
     /** Dark text reads well on this wallpaper. */
     private static boolean darkText;
 
+    /** The palette is the user's own colour, not the wallpaper's. */
+    static boolean ownPalette;
+
     static boolean dark() { return darkText; }
 
     static void update(Context c, Store s) {
@@ -182,6 +187,7 @@ final class Look {
     /** The look over a wallpaper that dark words read well on, or not. */
     static void update(Context c, Store s, boolean dark) {
         darkText = dark;
+        ownPalette = s.colorSource() != 0;
         if (s.colorSource() == 0) {
             for (int i = 0; i < 10; i++) accent[i] = c.getColor(SYS[i]);
         } else {
@@ -227,6 +233,7 @@ final class Look {
         bigCells = s.bigCells();
         bigPlate = s.bigPlate();
         bigGlass = s.bigGlass();
+        bigLens = s.bigLens();
         bigMore = s.bigMore();
         bigLabel = s.bigLabel();
         labelFont = font(s.font());

@@ -17,8 +17,11 @@ import android.view.View;
  * The wallpaper, drawn by the launcher itself so it can move and blur.
  *
  * Android only lets a launcher read the wallpaper image with "all files access"
- * (MANAGE_EXTERNAL_STORAGE). Without it, or with a live wallpaper, this view stays
- * empty and the system wallpaper shows through as before.
+ * (MANAGE_EXTERNAL_STORAGE). Without it, or with another app's live wallpaper, this view
+ * stays empty and the system wallpaper shows through as before.
+ *
+ * A moving wallpaper of the launcher's own (LiveWall) lies over the still one, which is its
+ * first frame: that is what the system shows, and what is left when the film cannot play.
  *
  * - tilt: the picture is drawn a little larger than the screen and slides the
  *   opposite way to the icons, so the icons seem to float above it;
@@ -55,6 +58,7 @@ final class WallLayer extends View implements GlassBg.Backdrop {
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+        endLive();
         if (current == this) current = null;
         GlassBg.BACKDROPS.remove(this);
     }
@@ -71,12 +75,24 @@ final class WallLayer extends View implements GlassBg.Backdrop {
         super.onWindowVisibilityChanged(visibility);
         // another window of the launcher may have come and gone: the panels take their glass from this one
         if (visibility == VISIBLE) current = this;
+        seen(visibility == VISIBLE);
     }
 
-    @Override public Bitmap frostBitmap() { return frost; }
-    @Override public Matrix frostMatrix() { return asIf < 0 ? frostMatrix : alt(true); }
-    @Override public Bitmap sharpBitmap() { return sharp; }
-    @Override public Matrix sharpMatrix() { return asIf < 0 ? sharpMatrix : alt(false); }
+    /**
+     * Set by the glass that is about to draw: its canvas is a picture in ordinary memory, which
+     * cannot take the frames of a moving wallpaper. It gets the still one.
+     */
+    static boolean stills;
+
+    private boolean moving() { return liveSharp != null && !stills; }
+
+    @Override public Bitmap frostBitmap() { return moving() ? liveSoft : frost; }
+    @Override public Matrix frostMatrix() { return asIf < 0 ? moving() ? liveSoftM : frostMatrix : alt(true); }
+    @Override public Bitmap sharpBitmap() { return moving() ? liveSharp : sharp; }
+    @Override public Matrix sharpMatrix() { return asIf < 0 ? moving() ? liveSharpM : sharpMatrix : alt(false); }
+
+    /** The blurred copy of the still picture. */
+    Bitmap frost() { return frost; }
 
     /**
      * While the app list slides in or out, glass is drawn once and then only moved, so it has to show
@@ -90,7 +106,7 @@ final class WallLayer extends View implements GlassBg.Backdrop {
     private final float[] spot = new float[4];
 
     private Matrix alt(boolean frosted) {
-        Bitmap b = frosted ? frost : sharp;
+        Bitmap b = frosted ? frostBitmap() : sharpBitmap();
         if (b == null || !spot(asIf, spot)) return frosted ? frostMatrix : sharpMatrix;
         altM.setScale(spot[2] / b.getWidth(), spot[3] / b.getHeight());
         altM.postTranslate(spot[0], spot[1]);
@@ -133,6 +149,8 @@ final class WallLayer extends View implements GlassBg.Backdrop {
      */
     static boolean ownCurrent(Context c) {
         if (!ownCopy(c).exists()) return false;
+        // the launcher's own video for the lock screen was put on both: the home screen keeps its picture
+        if (LockFilm.runs(c)) return true;
         int cur;
         try {
             cur = WallpaperManager.getInstance(c.getApplicationContext()).getWallpaperId(WallpaperManager.FLAG_SYSTEM);
@@ -161,6 +179,7 @@ final class WallLayer extends View implements GlassBg.Backdrop {
             if (!bmp.compress(Bitmap.CompressFormat.JPEG, 92, out)) throw new java.io.IOException("копия не сохранилась");
         }
         if (!tmp.renameTo(ownCopy(app))) throw new java.io.IOException("копия не сохранилась");
+        liveFile(app).delete();   // a still picture takes the place of the film
         int id = -1;
         try {
             id = wm.getWallpaperId(WallpaperManager.FLAG_SYSTEM);
@@ -187,18 +206,189 @@ final class WallLayer extends View implements GlassBg.Backdrop {
     }
 
     /** A picture the user chose: wallpaper and own copy; `done` gets a line to show, on the main thread. */
-    static void adoptFrom(final android.app.Activity a, final android.net.Uri uri, final Done done) {
+    static void adoptFrom(final android.app.Activity a, final android.net.Uri uri, final Done done) { adoptFrom(a, uri, 0, done); }
+
+    /** where: 0 the home screen, 1 the lock screen, 2 both. A video for the lock screen opens the system's window at the end. */
+    static void adoptFrom(final android.app.Activity a, final android.net.Uri uri, final int where, final Done done) {
         final android.graphics.Rect b = a.getWindowManager().getMaximumWindowMetrics().getBounds();
         new Thread(() -> {
             String msg = "Обои поставлены, стекло их искажает";
             try {
-                adopt(a, fit(U.decodeUpright(a, uri, Math.max(b.width(), b.height()) * 2), a), false);
+                boolean film = isFilm(a, uri);
+                if (where == 1 && !film) {
+                    Bitmap p = fit(U.decodeUpright(a, uri, Math.max(b.width(), b.height()) * 2), a);
+                    LockWall.keep(a, p);
+                    Store st = new Store(a);
+                    st.setLockSrc(1);
+                    LockWall.set(a, st);
+                    msg = "Обои блокировки поставлены";
+                } else if (where >= 1 && film) {
+                    LockFilm.adopt(a, uri);
+                    if (where == 2) adoptLive(a, uri);
+                    msg = "Осталось выбрать экран блокировки в окне телефона";
+                    a.runOnUiThread(() -> {
+                        if (!LockFilm.choose(a)) done.done("На этом телефоне нет окна живых обоев");
+                    });
+                } else if (adoptLive(a, uri)) msg = "Живые обои стоят, стекло искажает каждый кадр";
+                else adopt(a, fit(U.decodeUpright(a, uri, Math.max(b.width(), b.height()) * 2), a), where == 2);
             } catch (Throwable t) {
                 msg = "Не получилось поставить обои" + (t.getMessage() == null ? "" : ": " + t.getMessage());
             }
             final String m = msg;
             a.runOnUiThread(() -> done.done(m));
         }, "wall-picture").start();
+    }
+
+    // ---------------------------------------------------------------- moving wallpaper
+
+    /** The film (or animated picture) that plays over the still wallpaper. */
+    static java.io.File liveFile(Context c) {
+        return new java.io.File(c.getApplicationContext().getFilesDir(), "wallpaper.live");
+    }
+
+    private static java.io.File liveBefore(Context c) {
+        return new java.io.File(c.getApplicationContext().getFilesDir(), "wallpaper-before.live");
+    }
+
+    /** A moving wallpaper of the launcher's is set, and nothing has replaced it since. */
+    static boolean liveSet(Context c) {
+        android.content.SharedPreferences sp = wallPrefs(c);
+        return sp.contains("live") && sp.getInt("live", 0) == sp.getInt("id", 0) && liveFile(c).exists() && ownCurrent(c);
+    }
+
+    static boolean isFilm(Context c, android.net.Uri uri) {
+        String type = c.getContentResolver().getType(uri);
+        if (type == null) type = java.net.URLConnection.guessContentTypeFromName(String.valueOf(uri.getLastPathSegment()));
+        return type != null && type.startsWith("video/");
+    }
+
+    /** The user's film or animated picture becomes the wallpaper; false when it is an ordinary picture. Off the main thread. */
+    static boolean adoptLive(Context c, android.net.Uri uri) throws java.io.IOException {
+        String type = c.getContentResolver().getType(uri);
+        if (type == null) type = java.net.URLConnection.guessContentTypeFromName(String.valueOf(uri.getLastPathSegment()));
+        boolean film = type != null && type.startsWith("video/");
+        if (!film && !"image/gif".equals(type) && !"image/webp".equals(type)) return false;
+        java.io.File tmp = new java.io.File(c.getApplicationContext().getFilesDir(), "wallpaper.live.tmp");
+        try {
+            Bitmap first;
+            if (film) {
+                LiveWall.film(c, uri, tmp);
+                first = LiveWall.first(tmp);
+                if (first == null) throw new java.io.IOException("это видео не читается");
+            } else {
+                LiveWall.copy(c, uri, tmp);
+                first = LiveWall.firstOf(tmp);
+                if (first == null) return false;
+            }
+            adopt(c, fit(first, c), false);
+            if (!tmp.renameTo(liveFile(c))) throw new java.io.IOException("файл не сохранился");
+            android.content.SharedPreferences sp = wallPrefs(c);
+            sp.edit().putInt("live", sp.getInt("id", -1)).putBoolean("livePicture", !film).commit();
+            return true;
+        } finally {
+            tmp.delete();
+        }
+    }
+
+    private LiveWall live;
+    private Bitmap liveSharp, liveSoft;
+    /** The frames before: a display list may still be drawing the last of them. */
+    private Bitmap oldSharp, oldSoft;
+    private final Matrix liveSharpM = new Matrix(), liveSoftM = new Matrix();
+    /** Where the film stopped, ms. */
+    private int livePlace;
+    private int liveFails;
+    /** Which film it is (when its file was written), 0 for none. */
+    private long liveStamp;
+    private boolean seen;
+    /** Every frame of a moving wallpaper: the glass over it has something new to show. */
+    Runnable onFrame;
+    /** When it moves: 0 always, 1 not while the phone saves its battery, 2 only for a while after it comes into view. */
+    int liveWhen;
+    private static final long WHILE = 10000;
+    private long restAt;
+
+    private final Runnable dropLive = this::endLive;
+    private final Runnable liveTick = this::playLive;
+
+    /** The home screen came into view or left it. */
+    private void seen(boolean now) {
+        seen = now;
+        if (now) {
+            restAt = android.os.SystemClock.uptimeMillis() + WHILE;
+            startLive();
+        } else {
+            playLive();
+            // the phone has few video decoders: they are for the app that is open now
+            main.postDelayed(dropLive, 2500);
+        }
+    }
+
+    private void startLive() {
+        main.removeCallbacks(dropLive);
+        if (sharp == null || !seen || liveFails > 2 || !liveSet(getContext())) return;
+        if (live == null) {
+            android.graphics.Rect r = screen(getContext());
+            int W = Math.min(r.width(), r.height()), H = Math.max(r.width(), r.height());
+            live = new LiveWall(getContext(), liveFile(getContext()), wallPrefs(getContext()).getBoolean("livePicture", false),
+                    Math.round(W * OVERSCAN), Math.round(H * OVERSCAN), livePlace, new LiveWall.Sink() {
+                @Override public void frame(Bitmap a, Bitmap b) { showFrame(a, b); }
+                @Override public void failed(String why) {
+                    liveFails++;
+                    endLive();
+                    if (liveFails > 2) {
+                        lastError = "живые обои не проигрываются (" + why + ")";
+                        showFrame(null, null);
+                    }
+                }
+            });
+        }
+        playLive();
+    }
+
+    /** Plays only on a quiet home screen: under the app list or a blurred folder nobody sees it move. */
+    private void playLive() {
+        main.removeCallbacks(liveTick);
+        if (live == null) return;
+        boolean on = seen && blur <= 0f && zoom <= 0f && !viewBlur;
+        if (on && liveWhen == 1) on = !getContext().getSystemService(android.os.PowerManager.class).isPowerSaveMode();
+        if (on && liveWhen == 2) {
+            long left = restAt - android.os.SystemClock.uptimeMillis();
+            on = left > 0;
+            if (on) main.postDelayed(liveTick, left);
+        }
+        live.play(on);
+    }
+
+    void setLiveWhen(int when) {
+        if (when == liveWhen) return;
+        liveWhen = when;
+        playLive();
+    }
+
+    private void endLive() {
+        main.removeCallbacks(dropLive);
+        main.removeCallbacks(liveTick);
+        if (live == null) return;
+        livePlace = live.position;
+        live.release();
+        live = null;
+    }
+
+    private void showFrame(Bitmap a, Bitmap b) {
+        if (a != null && sharp == null) return;
+        if (a != null) liveFails = 0;
+        if (oldSharp != null) {
+            oldSharp.recycle();
+            oldSoft.recycle();
+        }
+        oldSharp = liveSharp;
+        oldSoft = liveSoft;
+        liveSharp = a;
+        liveSoft = b;
+        place();
+        invalidate();
+        if (onFrame != null) onFrame.run();
     }
 
     /** True when the launcher may read the wallpaper image. */
@@ -240,9 +430,10 @@ final class WallLayer extends View implements GlassBg.Backdrop {
             try {
                 WallpaperManager wm = WallpaperManager.getInstance(app);
                 java.io.File own = ownCopy(app);
-                if (wm.getWallpaperInfo() != null) {
-                    lastError = "стоят живые обои";
-                } else if (canRead()) {
+                boolean strange = wm.getWallpaperInfo() != null && !LockFilm.runs(app);
+                if (strange) {
+                    lastError = "стоят живые обои другого приложения, их картинку Android не отдаёт";
+                } else if (canRead() && !liveSet(app) && !LockFilm.runs(app)) {
                     try {
                         Drawable d = wm.getDrawable();
                         if (d instanceof BitmapDrawable) s = ((BitmapDrawable) d).getBitmap();
@@ -255,8 +446,9 @@ final class WallLayer extends View implements GlassBg.Backdrop {
                 }
                 // the picture the user chose in the launcher (set as wallpaper by it), when the
                 // system will not hand out its own copy
-                if (s == null && wm.getWallpaperInfo() == null) {
+                if (s == null && !strange) {
                     if (ownCurrent(app)) s = decodeFitted(own, app);
+                    else if (LockFilm.runs(app)) s = LockFilm.picture(app);
                     else if (own.exists()) lastError = "обои сменили не через лаунчер";
                 }
                 if (s != null) lastError = null;
@@ -286,6 +478,16 @@ final class WallLayer extends View implements GlassBg.Backdrop {
                 soft = fb;
                 frost = ff;
                 showing = fs != null;
+                // the film may be another one now, or gone
+                long film = fs != null && liveSet(app) ? liveFile(app).lastModified() : 0;
+                if (film != liveStamp) {
+                    liveStamp = film;
+                    endLive();
+                    livePlace = 0;
+                    liveFails = 0;
+                    if (liveSharp != null) showFrame(null, null);
+                }
+                startLive();
                 place();
                 invalidate();
                 if (onLoaded != null) onLoaded.run();
@@ -309,6 +511,8 @@ final class WallLayer extends View implements GlassBg.Backdrop {
     static void adoptTheme(Context c, Bitmap bmp) throws java.io.IOException {
         if (!themed(c)) {
             before(c).delete();
+            liveBefore(c).delete();
+            if (liveSet(c)) liveFile(c).renameTo(liveBefore(c));
             WallLayer live = current;
             Bitmap own = live == null ? null : live.sharp;
             if (own != null) {
@@ -328,7 +532,9 @@ final class WallLayer extends View implements GlassBg.Backdrop {
             Bitmap b = android.graphics.BitmapFactory.decodeFile(before(c).getPath());
             if (b == null) return false;
             adopt(c, b, false);
-            wallPrefs(c).edit().remove("themed").commit();
+            android.content.SharedPreferences sp = wallPrefs(c);
+            sp.edit().remove("themed").commit();
+            if (liveBefore(c).renameTo(liveFile(c))) sp.edit().putInt("live", sp.getInt("id", -1)).commit();
             before(c).delete();
             return true;
         } catch (Exception | OutOfMemoryError e) {
@@ -343,6 +549,9 @@ final class WallLayer extends View implements GlassBg.Backdrop {
         sharp = null;
         soft = null;
         frost = null;
+        endLive();
+        liveStamp = 0;
+        if (liveSharp != null) showFrame(null, null);
         invalidate();
         if (was && onLoaded != null) onLoaded.run();
     }
@@ -376,14 +585,18 @@ final class WallLayer extends View implements GlassBg.Backdrop {
 
     void setBlur(float b) {
         if (b == blur) return;
+        boolean calm = blur <= 0f;
         blur = b;
         if (sharp != null) invalidate();
+        if (calm != b <= 0f) playLive();
     }
 
     void setZoom(float z) {
         if (z == zoom) return;
+        boolean calm = zoom <= 0f;
         zoom = z;
         moved();
+        if (calm != z <= 0f) playLive();
     }
 
     @Override
@@ -406,6 +619,12 @@ final class WallLayer extends View implements GlassBg.Backdrop {
         }
         sharpMatrix.setScale(dw / sharp.getWidth(), dh / sharp.getHeight());
         sharpMatrix.postTranslate(placeX, placeY);
+        if (liveSharp != null) {   // the frames lie exactly over the still picture, whatever their size
+            liveSharpM.setScale(dw / liveSharp.getWidth(), dh / liveSharp.getHeight());
+            liveSharpM.postTranslate(placeX, placeY);
+            liveSoftM.setScale(dw / liveSoft.getWidth(), dh / liveSoft.getHeight());
+            liveSoftM.postTranslate(placeX, placeY);
+        }
     }
 
     /** Left, top, width and height of the picture at this much zoom (0 home screen .. 1 app list). */
@@ -454,12 +673,13 @@ final class WallLayer extends View implements GlassBg.Backdrop {
         drawnX = x;
         drawnY = y;
         drawnW = dw;
-        float s = dw / sharp.getWidth();
+        boolean frame = liveSharp != null && c.isHardwareAccelerated();
+        Bitmap sharp = frame ? liveSharp : this.sharp, soft = frame ? liveSoft : this.soft;
         // the sharp picture stays under the blurred copy unless that one fully covers it: at full blur
         // with "blur strength" below 100% the copy is see-through, and the system's own wallpaper
         // (not zoomed, not blurred) showed through the window a moment after the list had opened
         if (blur < 1f || Look.blur < 0.999f || soft == null || viewBlur) {
-            m.setScale(s, s);
+            m.setScale(dw / sharp.getWidth(), dh / sharp.getHeight());
             m.postTranslate(x, y);
             paint.setAlpha(255);
             c.drawBitmap(sharp, m, paint);
@@ -512,6 +732,7 @@ final class WallLayer extends View implements GlassBg.Backdrop {
         if (on == viewBlur) return;
         viewBlur = on;
         invalidate();
+        playLive();
     }
 
     static void watch(View v) {
@@ -572,10 +793,14 @@ final class WallLayer extends View implements GlassBg.Backdrop {
     /** A blurred small copy: downscale by div, then box blur passes. */
     static Bitmap blurred(Bitmap src, int div, int passes) {
         int w = Math.max(8, src.getWidth() / div), h = Math.max(8, src.getHeight() / div);
+        return blurred(src, w, h, passes, Math.max(2, w / 28));
+    }
+
+    /** The same, w x h large, blurred over r of its pixels. */
+    static Bitmap blurred(Bitmap src, int w, int h, int passes, int r) {
         Bitmap small = Bitmap.createScaledBitmap(src, w, h, true).copy(Bitmap.Config.ARGB_8888, true);
         int[] px = new int[w * h];
         small.getPixels(px, 0, w, 0, 0, w, h);
-        int r = Math.max(2, w / 28);
         for (int i = 0; i < passes; i++) {
             boxH(px, w, h, r);
             boxV(px, w, h, r);

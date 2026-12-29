@@ -245,6 +245,20 @@ final class Store {
     int swipeDown() { return i("swipeDown", 0); }
     void setSwipeDown(int v) { si("swipeDown", v); }
     /** Parallax strength, 0..100. */
+    /** The lock screen: 0 the home screen's picture, 1 one of its own; softness, darkness; the look of its widgets (JSON). */
+    int lockSrc() { return i("lockSrc", 0); }
+    void setLockSrc(int v) { si("lockSrc", v); }
+    int lockBlur() { return i("lockBlur", 0); }
+    void setLockBlur(int v) { si("lockBlur", v); }
+    int lockDim() { return i("lockDim", 0); }
+    void setLockDim(int v) { si("lockDim", v); }
+    String lockLook() { return sp.getString("lockLook", ""); }
+    void setLockLook(String v) { edit().putString("lockLook", v).apply(); }
+
+    /** When a moving wallpaper moves: 0 always, 1 not while the phone saves its battery, 2 the first ten seconds. */
+    int liveWhen() { return i("liveWhen", 0); }
+    void setLiveWhen(int v) { si("liveWhen", v); }
+
     int parallaxPct() { return i("parallaxPct", 60); }
     void setParallaxPct(int v) { si("parallaxPct", v); }
     /** Blur strength, 0..100. */
@@ -362,6 +376,11 @@ final class Store {
     /** 0 glass, 1 none. */
     int bigPlate() { return i("bigPlate", 0); }
     void setBigPlate(int v) { si("bigPlate", v); }
+    /** Widgets of other apps stand on the launcher's glass instead of their own plates. */
+    boolean widgetGlass() { return b("widgetGlass", true); }
+    void setWidgetGlass(boolean v) { sb("widgetGlass", v); }
+    boolean bigLens() { return b("bigLens", false); }
+    void setBigLens(boolean v) { sb("bigLens", v); }
     int bigGlass() { return i("bigGlass", 40); }
     void setBigGlass(int v) { si("bigGlass", v); }
     /** The place for apps that do not fit: 0 small icons, 1 "+N". */

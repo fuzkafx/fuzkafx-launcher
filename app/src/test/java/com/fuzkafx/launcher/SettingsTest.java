@@ -37,7 +37,7 @@ import java.util.List;
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class SettingsTest {
     private static final String[] PAGES = {null, "icons", "colors", "themes", "fonts", "home", "layout", "dock", "drawer",
-            "folders", "gestures", "access", "shine", "blur", "dev"};
+            "folders", "gestures", "access", "lock", "shine", "blur", "dev"};
 
     @Before
     public void phone() {

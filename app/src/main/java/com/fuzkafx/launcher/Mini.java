@@ -97,8 +97,8 @@ final class Mini {
             } catch (RuntimeException ignored) {
             }
             WallLayer live = WallLayer.current;
-            boolean there = live != null && live.sharp() != null && live.frostBitmap() != null;
-            return new Wall(there ? live.sharp() : null, there ? live.frostBitmap() : null, wc,
+            boolean there = live != null && live.sharp() != null && live.frost() != null;
+            return new Wall(there ? live.sharp() : null, there ? live.frost() : null, wc,
                     Look.darkText(wc) || WallLayer.ownIsLight(c));
         }
 
@@ -247,6 +247,8 @@ final class Mini {
                 ImageView v = new ImageView(c);
                 if (b != null) v.setImageBitmap(b);
                 else v.setBackground(new GlassBg(c, 0f, U.dp(c, 28), 0f, false));   // the launcher is not running: its place
+                // its glass is made here anew, over the wallpaper of this picture
+                if (b != null && HomeRoot.widgetOnGlass(it.widgetId)) v.setBackground(new GlassBg(c, 0f, U.dp(c, WidgetBox.RADIUS), 0f, false));
                 v.setScaleType(ImageView.ScaleType.FIT_XY);
                 return v;
             }

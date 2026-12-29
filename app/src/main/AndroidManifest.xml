@@ -12,6 +12,9 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
+    <!-- the clock for the lock screen turns its minutes on time; it never wakes the phone for that -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM"/>
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32"/>
     <!-- weather widget: approximate location and the forecast from the network -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
     <uses-permission android:name="android.permission.INTERNET"/>
@@ -73,6 +76,46 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Edge panel with favourite apps drawn over other apps"/>
+        </service>
+
+        <!-- the launcher's widgets for the lock screen and other launchers -->
+        <receiver
+            android:name=".LockWidgets$Clock"
+            android:exported="true"
+            android:label="@string/lock_clock">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/lock_clock"/>
+        </receiver>
+        <receiver
+            android:name=".LockWidgets$Forecast"
+            android:exported="true"
+            android:label="@string/lock_weather">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/lock_weather"/>
+        </receiver>
+        <receiver
+            android:name=".LockWidgets$Day"
+            android:exported="true"
+            android:label="@string/lock_date">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/lock_date"/>
+        </receiver>
+        <!-- a video on the lock screen -->
+        <service
+            android:name=".LockFilm"
+            android:exported="true"
+            android:label="@string/lock_film"
+            android:permission="android.permission.BIND_WALLPAPER">
+            <intent-filter>
+                <action android:name="android.service.wallpaper.WallpaperService"/>
+            </intent-filter>
+            <meta-data android:name="android.service.wallpaper" android:resource="@xml/lock_film"/>
         </service>
     </application>
 </manifest>

@@ -159,6 +159,8 @@ final class HomeRoot extends FrameLayout implements DrawerView.Host {
         // the open folder's icons show the wallpaper too: redrawn whenever it moves
 
         wall.afterDraw = () -> { if (folder != null) folder.repaint(); };
+        // a moving wallpaper: each frame is new behind every tile
+        wall.onFrame = () -> { if (drawerP <= 0f) repaintGlass(); };
         // the wallpaper and the home screen in one layer: behind a folder or a menu they are
         // blurred together, one blur per frame instead of one for each
         scene = new BlurScene(c);
@@ -347,11 +349,21 @@ final class HomeRoot extends FrameLayout implements DrawerView.Host {
             Bitmap b = Bitmap.createBitmap(v.getWidth() / 2 + 1, v.getHeight() / 2 + 1, Bitmap.Config.ARGB_8888);
             Canvas c = new Canvas(b);
             c.scale(b.getWidth() / (float) v.getWidth(), b.getHeight() / (float) v.getHeight());
+            WidgetBox.bare = widgetOnGlass(id);
             v.draw(c);
             return b;
         } catch (RuntimeException | OutOfMemoryError e) {   // a widget with pictures kept in the graphics chip
             return null;
+        } finally {
+            WidgetBox.bare = false;
         }
+    }
+
+    /** Another app's widget lies on one sheet of the launcher's glass as large as itself. */
+    static boolean widgetOnGlass(int id) {
+        HomeRoot h = live.get();
+        AppWidgetHostView v = h == null ? null : h.widgetViews.get(id);
+        return v instanceof WidgetBox && ((WidgetBox) v).onSheet();
     }
 
     /** Settings changed: re-read grid and sizes and rebuild everything. */
@@ -426,6 +438,7 @@ final class HomeRoot extends FrameLayout implements DrawerView.Host {
                     for (BuiltinView b : ((StackView) v).pages) b.invalidate();
                 }
                 else if (v instanceof BigFolder) ((BigFolder) v).repaint();
+                else if (v instanceof WidgetBox) ((WidgetBox) v).repaint();
             }
         }
         drawer.repaintGlass();
@@ -662,6 +675,7 @@ final class HomeRoot extends FrameLayout implements DrawerView.Host {
             }
         }
         widgetViews.keySet().retainAll(usedWidgets);
+        for (AppWidgetHostView w : widgetViews.values()) if (w instanceof WidgetBox) ((WidgetBox) w).paint();
         built.clear();
         built.putAll(next);
         if (editing) {
@@ -689,6 +703,25 @@ final class HomeRoot extends FrameLayout implements DrawerView.Host {
     private static String signature(Item it) {
         return it.type + "|" + (it.page == Item.DOCK) + "|" + it.w + "x" + it.h + "|" + it.comp + "|" + it.title + "|"
                 + it.color + "|" + it.shape + "|" + it.kids + "|" + it.opts;
+    }
+
+    /** What another app's widget stands on: WidgetBox.ITS_OWN, -1 glass like the icons', or how dense the glass is. */
+    private int widgetPlate(Item it) {
+        return it.opts.optInt("plate", store.widgetGlass() ? -1 : WidgetBox.ITS_OWN);
+    }
+
+    private void choosePlate(final Item it) {
+        final int[] plates = {WidgetBox.ITS_OWN, -1, 0, 20, 40, 60, 80, 100};
+        String[] n = new String[plates.length];
+        int sel = 0, now = widgetPlate(it);
+        for (int i = 0; i < plates.length; i++) {
+            n[i] = i == 0 ? "Как у приложения" : i == 1 ? "Стекло, как у значков" : plates[i] == 0 ? "Стекло, 0%: только кромка" : "Стекло, " + plates[i] + "%";
+            if (plates[i] == now) sel = i;
+        }
+        new OneDialog(L, "Подложка виджета").choices(n, sel, w -> {
+            putOpt(it.opts, "plate", plates[w]);
+            commit();
+        }).buttons("Отмена", null, null, false).show();
     }
 
     private View makeView(final Item it) {
@@ -764,23 +797,11 @@ final class HomeRoot extends FrameLayout implements DrawerView.Host {
                     AppWidgetProviderInfo info = L.awm.getAppWidgetInfo(it.widgetId);
                     if (info == null) return null;
                     hv = L.host.createView(L, it.widgetId, info);
-                    final AppWidgetHostView fhv = hv;
-                    hv.addOnLayoutChangeListener(new OnLayoutChangeListener() {
-                        @Override
-                        public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
-                            if (r - l == or - ol && b - t == ob - ot) return;
-                            float d = getResources().getDisplayMetrics().density;
-                            float w = (r - l) / d, h = (b - t) / d;
-                            if (w <= 0 || h <= 0) return;
-                            // with the exact size a widget picks the layout made for it
-                            fhv.updateAppWidgetSize(new Bundle(),
-                                    java.util.Collections.singletonList(new android.util.SizeF(w, h)));
-                        }
-                    });
                     widgetViews.put(it.widgetId, hv);
                 }
                 if (hv.getParent() instanceof ViewGroup) ((ViewGroup) hv.getParent()).removeView(hv);
                 hv.setTag(it);
+                if (hv instanceof WidgetBox) ((WidgetBox) hv).stand(widgetPlate(it));
                 return hv;
             }
         }
@@ -1048,12 +1069,10 @@ final class HomeRoot extends FrameLayout implements DrawerView.Host {
     void addWidget(int id, AppWidgetProviderInfo info) {
         float cw = Math.max(1f, (pagerW - 2f * dp(8)) / cols);   // the pages' own side padding
         float ch = Math.max(1f, (pagerH - 2f * dp(4)) / rows);
-        int w = info.targetCellWidth > 0 ? info.targetCellWidth : (int) Math.ceil(info.minWidth / cw);
-        int h = info.targetCellHeight > 0 ? info.targetCellHeight : (int) Math.ceil(info.minHeight / ch);
         Item it = new Item(Item.WIDGET);
         it.widgetId = id;
-        it.w = U.clamp(w, 1, cols);
-        it.h = U.clamp(h, 1, rows);
+        it.w = WidgetBox.cells(info.targetCellWidth, info.minResizeWidth, info.minWidth, cw, cols);
+        it.h = WidgetBox.cells(info.targetCellHeight, info.minResizeHeight, info.minHeight, ch, rows);
         if (!placeAnywhere(it, pager.currentPage())) {
             L.host.deleteAppWidgetId(id);
             toast("Нет места для виджета");
@@ -1091,6 +1110,10 @@ final class HomeRoot extends FrameLayout implements DrawerView.Host {
 
     /** The settings of one of the launcher's widgets: a list, each line opens its choice. */
     void showWidgetSettings(final Item it) {
+        if (BuiltinView.CLOCK.equals(it.comp)) {
+            showClock(it, it.opts, true);
+            return;
+        }
         final List<String> labels = new ArrayList<>();
         final List<Runnable> acts = new ArrayList<>();
         final Runnable again = () -> showWidgetSettings(it);
@@ -1184,7 +1207,57 @@ final class HomeRoot extends FrameLayout implements DrawerView.Host {
                 i -> acts.get(i).run()).buttons(null, "Готово", null, false).show();
     }
 
+    /** The clock's own sheet: `it` itself, or a page of a stack (o: its settings there). */
+    private void showClock(final Item it, final org.json.JSONObject o, final boolean alone) {
+        closeMenu();
+        closeSheet();
+        RectF at = cellRect(it);
+        final BuiltinView[] live = {null};
+        CellLayout pg = pageAt(it.page);
+        for (int i = 0; pg != null && alone && i < pg.getChildCount(); i++) {
+            if (pg.getChildAt(i).getTag() == it && pg.getChildAt(i) instanceof BuiltinView) live[0] = (BuiltinView) pg.getChildAt(i);
+        }
+        sheet = new ClockSheet(getContext(), o, at == null || at.height() <= 0 ? 2f : at.width() / at.height(), getHeight(), insetB, new ClockSheet.Host() {
+            @Override public void changed(boolean done) {
+                if (live[0] != null) {
+                    live[0].setOpts(o);
+                    if (done) store.save(items);
+                } else if (done) {
+                    commit();
+                }
+            }
+
+            @Override public void stretch() {
+                closeSheet();
+                startResize(it);
+                toast("Тяните за нижний край: цифры вытянутся");
+            }
+
+            @Override public Boolean plate() { return alone ? it.color == 0 : null; }
+
+            @Override public void setPlate(boolean on) {
+                it.color = on ? 0 : 1;
+                commit();
+                CellLayout p = pageAt(it.page);
+                for (int i = 0; p != null && i < p.getChildCount(); i++) {
+                    if (p.getChildAt(i).getTag() == it && p.getChildAt(i) instanceof BuiltinView) live[0] = (BuiltinView) p.getChildAt(i);
+                }
+            }
+
+            @Override public void colour(int start, java.util.function.IntConsumer pick) {
+                final ColorPicker cp = new ColorPicker(getContext(), start, Ramp.system(getContext()));
+                new OneDialog(L, "Цвет часов").content(cp).buttons("Отмена", "Готово", () -> pick.accept(cp.color()), false).show();
+            }
+        }, this::closeSheet);
+        addView(sheet, new LayoutParams(MATCH, MATCH));
+        sheet.show();
+    }
+
     private void kindSettings(final Item it, String kind, org.json.JSONObject o, String title, final Runnable back) {
+        if (BuiltinView.CLOCK.equals(kind)) {
+            showClock(it, o, false);
+            return;
+        }
         List<String> labels = new ArrayList<>();
         List<Runnable> acts = new ArrayList<>();
         kindRows(it, kind, o, labels, acts, () -> kindSettings(it, kind, o, title, back));
@@ -3415,6 +3488,8 @@ final class HomeRoot extends FrameLayout implements DrawerView.Host {
                     it.color = it.color == 0 ? 1 : 0;
                     commit();
                 }));
+            } else {
+                actions.add(new GlassMenu.Row(R.drawable.ui_wallpaper, "Подложка", () -> choosePlate(it)));
             }
             if (!store.lockLayout()) {
                 actions.add(new GlassMenu.Row(R.drawable.ui_resize, "Размер", () -> startResize(it)));
@@ -3841,6 +3916,9 @@ final class HomeRoot extends FrameLayout implements DrawerView.Host {
         if (v instanceof BigFolder) {
             if ((what & SIZE) != 0) ((BigFolder) v).setCells(it.w, it.h, iconPx, store.labels());
             ((BigFolder) v).restyle((what & ICONS) != 0);
+        } else if (v instanceof WidgetBox) {
+            ((WidgetBox) v).paint();
+            ((WidgetBox) v).restyle();
         } else if (v instanceof StackView || v instanceof BuiltinView) {
             if (v.getBackground() instanceof GlassBg) ((GlassBg) v.getBackground()).restyle();
             v.invalidate();
@@ -4413,7 +4491,7 @@ final class HomeRoot extends FrameLayout implements DrawerView.Host {
                             where -> L.applyWall(idx, where))
                     .buttons("Отмена", null, null, false)
                     .show();
-        }, L::pickWallpaper, this::closeSheet);
+        }, L::pickWallpaper, L::pickLiveWallpaper, this::closeSheet);
         addView(sheet, new LayoutParams(MATCH, MATCH));
         sheet.show();
     }

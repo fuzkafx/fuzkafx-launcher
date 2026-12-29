@@ -36,6 +36,7 @@ final class BigFolder extends LinearLayout {
         grid = new Grid(c);
         if (Look.bigPlate == 0) {
             GlassBg plate = GlassBg.plate(c, U.dp(c, Look.bigRadius), Look.bigGlass / 40f);
+            plate.rimInside = true;
             plate.frost = true;   // the plate is a lens over the wallpaper too
             if (f.color != 0) plate.tintOverride = f.color;
             grid.plate = plate;
@@ -52,7 +53,7 @@ final class BigFolder extends LinearLayout {
             final Apps.Entry e = list.get(i);
             ImageView iv = new ImageView(c);
             Drawable d = apps.icon(e);
-            ((GlassBg) d).frost = false;
+            lens((GlassBg) d);
             iv.setImageDrawable(d);
             iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
             iv.setContentDescription(e.label);
@@ -81,6 +82,8 @@ final class BigFolder extends LinearLayout {
             addView(t, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
     }
+
+    private void lens(GlassBg g) { grid.lens(g); }
 
     private int spanW, spanH, iconPx, lineH;
     private boolean labelled;
@@ -126,9 +129,10 @@ final class BigFolder extends LinearLayout {
             ImageView v = (ImageView) grid.getChildAt(i);
             if (icons && v != grid.more) {
                 Drawable d = grid.apps.icon(grid.list.get(i));
-                ((GlassBg) d).frost = false;
+                lens((GlassBg) d);
                 v.setImageDrawable(d);
             } else if (v.getDrawable() instanceof GlassBg) {
+                lens((GlassBg) v.getDrawable());
                 ((GlassBg) v.getDrawable()).restyle();
             }
         }
@@ -153,18 +157,11 @@ final class BigFolder extends LinearLayout {
         Count(Context c, String text) {
             super(c, 0.3f, 0f, 0.04f, true);
             this.text = text;
-            frost = false;
             tp.setColor(0xFFFFFFFF);
             tp.setTextAlign(android.graphics.Paint.Align.CENTER);
             tp.setTypeface(android.graphics.Typeface.create(Look.labelFont, android.graphics.Typeface.BOLD));
             tp.setShadowLayer(4f, 0f, 1f, 0x55000000);
         }
-
-        @Override
-        public int getIntrinsicWidth() { return 192; }
-
-        @Override
-        public int getIntrinsicHeight() { return 192; }
 
         @Override
         public void draw(Canvas c) {
@@ -186,6 +183,12 @@ final class BigFolder extends LinearLayout {
         Grid(Context c) {
             super(c);
             setWillNotDraw(false);
+        }
+
+        /** The icon's own glass: a lens over the wallpaper and the folder's glass, or only a rim on the folder's. */
+        void lens(GlassBg g) {
+            g.frost = Look.bigLens;
+            g.under = Look.bigLens && plate instanceof GlassBg ? (GlassBg) plate : null;
         }
 
         private int pad(int w, int h) {
@@ -226,10 +229,12 @@ final class BigFolder extends LinearLayout {
                     pkgs.add(list.get(i).pkgKey);
                 }
                 if (Look.bigMore == 1) {
-                    more.setImageDrawable(new Count(getContext(), "+" + (list.size() - shown)));
+                    Count n = new Count(getContext(), "+" + (list.size() - shown));
+                    lens(n);
+                    more.setImageDrawable(n);
                 } else {
                     FolderIcon fi = new FolderIcon(getContext(), minis, pkgs, 0);
-                    fi.frost = false;
+                    lens(fi);
                     more.setImageDrawable(fi);
                 }
                 more.setContentDescription("Ещё " + (list.size() - shown));

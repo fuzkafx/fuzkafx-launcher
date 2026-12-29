@@ -157,6 +157,9 @@ final class Weather {
     }
     private static String lastPlace = "";
 
+    /** What was loaded before the phone put the launcher away. */
+    static void recall(Context app) { load(app); }
+
     private static void load(Context app) {
         if (loaded) return;
         loaded = true;
@@ -293,6 +296,7 @@ final class Weather {
     }
 
     private static void tell() {
+        if (appCtx != null) LockWidgets.update(appCtx);
         for (Runnable l : new java.util.ArrayList<>(listeners)) l.run();
     }
 

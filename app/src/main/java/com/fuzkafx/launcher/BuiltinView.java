@@ -83,6 +83,7 @@ final class BuiltinView extends View {
     /** Takes this widget's own settings (text size, plate density). */
     void setOpts(org.json.JSONObject o) {
         opts = o == null ? new org.json.JSONObject() : o;
+        minute = -1;
         applyPlate();
         invalidate();
     }
@@ -219,7 +220,8 @@ final class BuiltinView extends View {
 
     /** The words of the clock and the date: put together once a minute, not on every frame of a scroll. */
     private long minute = -1;
-    private String time, date, weekday, month, day, hours, minutes;
+    private String time, date, weekday, month, day, hours, minutes, hour;
+    private ClockFace face;
 
     private void readClock() {
         long m = System.currentTimeMillis() / 60_000;
@@ -236,6 +238,8 @@ final class BuiltinView extends View {
         int h = cal.get(DateFormat.is24HourFormat(getContext()) ? Calendar.HOUR_OF_DAY : Calendar.HOUR);
         if (h == 0 && !DateFormat.is24HourFormat(getContext())) h = 12;
         hours = String.format(loc, "%02d", h);
+        // the clock of one's own: 9:41, or 09:41 where the phone's format has the zero; two lines always have it
+        hour = opts.optInt("style", -1) == 1 || time.startsWith("0") ? hours : String.valueOf(h);
         minutes = String.format(loc, "%02d", cal.get(Calendar.MINUTE));
     }
 
@@ -864,7 +868,13 @@ final class BuiltinView extends View {
         switch (kind) {
             case CLOCK: {
                 if (clockStyle() == 2) {
-                    drawAnalog(c, W, H, ink, soft, d);
+                    int hand = ClockFace.own(opts) ? ClockFace.color(opts, ink) : ink;
+                    drawAnalog(c, W, H, hand, U.alpha(hand, 0xB3), d);
+                    break;
+                }
+                if (ClockFace.own(opts)) {
+                    if (face == null) face = new ClockFace(this);
+                    face.draw(c, opts, ink, panel || onPlate, hour, minutes, date);
                     break;
                 }
                 if (clockStyle() == 1) {   // two lines: hours over minutes
